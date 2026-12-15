@@ -1,0 +1,20 @@
+# 4 MB table for the Athom bulb. Laid over Tasmota's safeboot layout so a bulb that
+# shipped with Tasmota can switch to it in place (main/repartition.c writes this
+# table, embedded in the image, over Tasmota's):
+#
+#   Tasmota:  nvs 0x9000 0x5000 | otadata 0xE000 | safeboot (factory) 0x10000 0xD0000
+#             | app0 (ota_0) 0xE0000 0x2D0000 | fs 0x3B0000 0x50000
+#
+# nvs and otadata keep their offsets (the bulb's id and config survive); ota_0 keeps
+# app0's offset (the running image stays valid in place); ota_1 is the rest of app0
+# plus fs. 0x10000-0xE0000, where safeboot was, is left unused: neither slot can
+# start there without moving the running image.
+#
+# Serial-flashed bulbs and ESPHome-origin ones (which keep ESPHome's table) run the
+# same image; the app finds every partition by type/subtype, never by offset.
+#
+# Name,     Type, SubType, Offset,    Size
+nvs,        data, nvs,     0x9000,    0x5000
+otadata,    data, ota,     0xE000,    0x2000
+ota_0,      app,  ota_0,   0xE0000,   0x190000
+ota_1,      app,  ota_1,   0x270000,  0x190000

@@ -46,9 +46,11 @@ unsigned pwm_output_hw_bits(void);
 
 // Set all five channels from RAW duty cycles: clamped to [0.0, 1.0] ONLY — no
 // gamma/perceptual curve and no max-power cap, so values above 0.8 WILL overdrive
-// the LEDs. Each channel also carries its own PWM period as a log2(ticks) exponent
-// (clamped to the firmware's supported range). Both arrays are indexed by logical
-// color in the fixed order R, G, B, WW, CW. Backs the 0x06 RawLightUpdate path.
+// the LEDs. The one exception is a variant power budget (VARIANT_POWER_BUDGET_W,
+// pwm_mix.c), which no path bypasses. Each channel also carries its own PWM period
+// as a log2(ticks) exponent (clamped to the firmware's supported range). Both arrays
+// are indexed by logical color in the fixed order R, G, B, WW, CW. Backs the 0x06
+// RawLightUpdate path.
 void pwm_output_set_raw(const float duties[5], const uint8_t period_log2[5]);
 
 #ifdef __cplusplus

@@ -43,11 +43,21 @@
 //   PROTO_DEVICE_TYPE  0x05 Dfu2Request device_type this image answers (protocol.h)
 //   LIGHT_VARIANT_*    board pin table (variants/variant.h); GPIOs live there
 //   LEMTONE_ENABLED    1 = Lemtone solver linked, 0x07 LemtoneUpdate acted on
+//   DEVICE_VALIDATE_ON_RX  1 = a new image confirms itself (cancels rollback) only
+//                      after also hearing a base-station frame (dfu2.c)
+//   DEVICE_REPARTITION 1 = this image carries the device's partition table and
+//                      migrates a Tasmota safeboot layout to it (repartition.c)
 #ifndef RC_DEVICE_NAME
 #define RC_DEVICE_NAME "bulb"
 #endif
 #ifndef LEMTONE_ENABLED
 #define LEMTONE_ENABLED 0
+#endif
+#ifndef DEVICE_VALIDATE_ON_RX
+#define DEVICE_VALIDATE_ON_RX 0
+#endif
+#ifndef DEVICE_REPARTITION
+#define DEVICE_REPARTITION 0
 #endif
 
 // ---- PWM engine timing model (custom WDEV/TSF0-driven software PWM) ---------
@@ -136,7 +146,8 @@
 #define LEMTONE_SELFTEST 0
 #endif
 
-// Fraction of full scale the LEDs are allowed to reach (stock caps at 80%).
+// Fraction of full scale the LEDs are allowed to reach (stock caps at 80%). A
+// variant with a power budget may set its own (VARIANT_MAX_POWER, pwm_output.c).
 #define PWM_MAX_POWER 0.80f
 
 // Duty-response curve: how a normalized channel level [0,1] maps to a
@@ -195,13 +206,24 @@
 #define DFU_AP_SSID "Recurse Light DFU"
 #define DFU_AP_PASS "changeme123"
 
-// ---- optional manual rollback guard -----------------------------------------
-// ESP8266_RTOS_SDK has no esp_ota_mark_app_valid_cancel_rollback(). When this is
-// enabled we keep an NVS boot-counter: a freshly-flashed image must run healthy
-// for DFU_BOOT_VALIDATE_MS or the bootloader is pointed back at the previous
-// slot on the next boot. Comment out to disable.
+// ---- rollback guard -------------------------------------------------------------
+// A freshly DFU'd image must run healthy for DFU_BOOT_VALIDATE_MS (and, with
+// DEVICE_VALIDATE_ON_RX, hear a base station) to confirm itself. Two mechanisms,
+// both armed by this one switch (dfu2.c):
+//   * an NVS boot counter: after DFU_BOOT_FAIL_THRESHOLD unconfirmed boots the app
+//     points the boot slot back at the previous image. Needed on the ESP8266 (no
+//     native rollback) and under bootloaders built without it (Tasmota's).
+//   * on ESP-IDF, the bootloader's native rollback where it exists: the first
+//     unconfirmed reboot already reverts.
+// Comment out to disable.
 #define DFU_ROLLBACK_GUARD 1
 #define DFU_BOOT_VALIDATE_MS 20000
 #define DFU_BOOT_FAIL_THRESHOLD 3  // reverts after this many un-validated boots
+
+// ---- Tasmota layout migration (repartition.c) ----------------------------------
+// How long a Tasmota-layout bulb must have run, and have heard a base station,
+// before it rewrites its partition table. Keeps the one unprotected flash write
+// away from a flickering wall switch and from boots nobody is watching.
+#define REPARTITION_DELAY_MS 30000
 
 #endif  // BULB_CONFIG_H

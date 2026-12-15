@@ -27,6 +27,10 @@ void sniffer_apply_channel(uint8_t channel);
 // Disable promiscuous mode (used when transitioning into DFU).
 void sniffer_stop(void);
 
+// True once any well-formed frame of our protocol has been received (addressed to
+// this bulb or not) since boot. Safe from any task.
+bool sniffer_heard_base_station(void);
+
 // Forget the last Lemtone entry applied, so the next one is passed to the controller
 // even if it is a repeat. Called by the controller when it falls back to the default
 // color. Safe from any task (sets a flag the RX callback consumes).

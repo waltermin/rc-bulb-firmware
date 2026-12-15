@@ -9,6 +9,8 @@
 #   DEVICE_LEMTONE  1 = link the Lemtone solver and act on 0x07 LemtoneUpdate
 #   DEVICE_LEMTONE_MODEL  generated calibration in lemtone/ (default lemtone_model_default.c)
 #   DEVICE_LEMTONE_MAX_KNOTS  knots per channel in the model struct (default 24, lemtone.h)
+#   DEVICE_VALIDATE_ON_RX  1 = (ESP-IDF rollback builds) confirm a new image only after
+#                   it has also heard a base-station frame (default 0)
 set(DEVICE_TARGET  esp8266)
 set(DEVICE_PROJECT bulb-firmware)   # deployed bulbs carry this name; keep it
 set(DEVICE_TYPE    0x01)

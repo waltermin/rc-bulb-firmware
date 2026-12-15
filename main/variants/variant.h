@@ -4,10 +4,11 @@
 // what that channel MEANS, its PWM rate and phase. The engine and the schedule
 // compiler are variant-agnostic; only this table and the mixer know the topology.
 //
-// Two shipped today:
+// Three shipped today:
 //   kauf_rgbww   bulb (ESP8266) -- five direct LED strings (R G B CW WW)
 //   c3_rgb_cct   panel (ESP32-C3) -- R G B direct, plus a tunable-white driver IC
 //                fed by a colour-temperature input and a brightness input
+//   athom_rgbcw  Athom 12 W bulb (ESP32-C3) -- five direct strings under a power budget
 //
 // The control protocol never changes: the wire, the controller and the duty curve
 // all speak R/G/B/CW/WW on every variant. Translating that to whatever the board
@@ -54,6 +55,8 @@ typedef struct {
     bool     rate_locked;  // ignore per-channel rate changes from 0x06 packets
     bool     hw_pwm;       // driven by the chip's PWM peripheral (port/pwm_hw.h) instead of
                            // the software edge engine; needs VARIANT_HW_PWM in the variant
+    float    full_watts;   // draw at 100 % duty; used only when the variant defines
+                           // VARIANT_POWER_BUDGET_W (pwm_mix.c), else may stay 0
 } pwm_channel_t;
 
 // The variant is a property of the device, not the chip: devices/<device>/device.cmake
@@ -62,6 +65,8 @@ typedef struct {
 #  include "variant_kauf_rgbww.h"
 #elif defined(LIGHT_VARIANT_C3_RGB_CCT)
 #  include "variant_c3_rgb_cct.h"
+#elif defined(LIGHT_VARIANT_ATHOM_RGBCW)
+#  include "variant_athom_rgbcw.h"
 #else
 #  error "no light variant: set DEVICE_VARIANT in devices/<device>/device.cmake"
 #endif
