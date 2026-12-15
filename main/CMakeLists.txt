@@ -17,6 +17,7 @@ set(RC_SRCS
     "controller.c"
     "dfu2.c"
     "selftest.c"
+    "repartition.c"
 )
 # Everything chip-specific: the PWM timer backend (port/pwm_timer.h is the seam).
 file(GLOB RC_PORT_SRCS RELATIVE "${CMAKE_CURRENT_LIST_DIR}" "${CMAKE_CURRENT_LIST_DIR}/port/${DEVICE_TARGET}/*.c")
@@ -44,11 +45,18 @@ if(DEVICE_TARGET STREQUAL "esp8266")
     )
     register_component()
 else()
+    # ESP-IDF 6.1 moved the systimer LL headers (port/esp32c3) out of `hal` into
+    # their own component; v6.0 has no such component and still serves them from hal.
+    set(RC_IDF_HAL_EXTRA "")
+    if(EXISTS "$ENV{IDF_PATH}/components/esp_hal_systimer")
+        list(APPEND RC_IDF_HAL_EXTRA esp_hal_systimer)
+    endif()
     idf_component_register(
         SRCS ${RC_SRCS}
         INCLUDE_DIRS ${RC_INCLUDES}
         REQUIRES
             nvs_flash
+            bootloader_support   # repartition.c: esp_partition_table_verify, esp_image_get_metadata
             app_update
             spi_flash
             esp_netif
@@ -62,16 +70,33 @@ else()
             mbedtls
             hal
             soc
+            ${RC_IDF_HAL_EXTRA}
             ${RC_LEMTONE}
     )
+    # repartition.c writes the device's own partition table (the one built from
+    # devices/<device>/partitions.csv) over a Tasmota layout.
+    if(DEVICE_REPARTITION)
+        idf_build_get_property(rc_build_dir BUILD_DIR)
+        target_add_binary_data(${COMPONENT_LIB}
+            "${rc_build_dir}/partition_table/partition-table.bin" BINARY
+            DEPENDS partition_table_bin)
+    endif()
 endif()
 
 # The device's identity, for the C side (config.h documents each).
+if(NOT DEFINED DEVICE_VALIDATE_ON_RX)
+    set(DEVICE_VALIDATE_ON_RX 0)
+endif()
+if(NOT DEFINED DEVICE_REPARTITION)
+    set(DEVICE_REPARTITION 0)
+endif()
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     "RC_DEVICE_NAME=\"${RC_DEVICE}\""
     "PROTO_DEVICE_TYPE=${DEVICE_TYPE}"
     "LIGHT_VARIANT_${DEVICE_VARIANT}=1"
     "LEMTONE_ENABLED=${DEVICE_LEMTONE}"
+    "DEVICE_VALIDATE_ON_RX=${DEVICE_VALIDATE_ON_RX}"
+    "DEVICE_REPARTITION=${DEVICE_REPARTITION}"
 )
 
 # On-device self-test build: BULB_SELFTEST=1 in the environment (build.ps1 reconfigures

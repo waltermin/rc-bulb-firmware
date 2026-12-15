@@ -29,6 +29,7 @@
 #include "controller.h"
 #include "dfu2.h"
 #include "selftest.h"
+#include "repartition.h"
 
 static const char *TAG = "app";
 
@@ -83,6 +84,7 @@ void app_main(void) {
     controller_start();
     sniffer_start();
     selftest_start();  // no-op unless built with LEMTONE_SELFTEST
+    repartition_start();  // no-op unless this is a Tasmota-layout bulb to migrate
 
     ESP_LOGI(TAG, "bulb %d running (fallback %u ms, channel %d)",
              my_id, (unsigned)bulb_config_get_u32(CFG_FALLBACK_MS),

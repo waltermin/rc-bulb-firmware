@@ -5,8 +5,9 @@
 // Reliability model (unchanged from the old push DFU): the running slot is never
 // written during download, the image is verified (transport SHA-256 + esp_ota_end
 // + a build-id re-check) before the boot pointer is flipped, and any failure
-// reboots into the untouched current firmware. An optional NVS boot-counter
-// rollback guard reverts a bad-but-bootable image.
+// reboots into the untouched current firmware. A rollback guard (NVS boot counter,
+// plus the bootloader's native rollback where it has one) reverts a bad-but-bootable
+// image.
 
 #ifndef BULB_DFU2_H
 #define BULB_DFU2_H
@@ -41,6 +42,11 @@ void dfu2_start(uint8_t my_id, const dfu2_params_t *params);
 // whether this bulb is out of date. Cached after the first call.
 void dfu2_own_build_id(uint8_t out[PROTO_DFU2_BUILD_ID_LEN]);
 
+// True when there is an OTA slot other than the running one to pull an image into.
+// False on a Tasmota-layout bulb (one app slot + factory safeboot) until
+// repartition.c has migrated it; the sniffer ignores Dfu2Requests meanwhile.
+bool dfu2_slot_available(void);
+
 // ---- optional rollback guard (see config.h DFU_ROLLBACK_GUARD) --------------
 #include "config.h"
 #ifdef DFU_ROLLBACK_GUARD
@@ -51,8 +57,9 @@ void dfu2_own_build_id(uint8_t out[PROTO_DFU2_BUILD_ID_LEN]);
 void dfu2_rollback_check_on_boot(void);
 
 // Call once the firmware has reached a known-good running state. Spawns a
-// one-shot task that, after DFU_BOOT_VALIDATE_MS of continued running, marks the
-// current image valid so it is no longer subject to rollback.
+// one-shot task that, after DFU_BOOT_VALIDATE_MS of continued running (and, with
+// DEVICE_VALIDATE_ON_RX, a base-station frame), confirms the current image so it
+// is no longer subject to rollback.
 void dfu2_rollback_arm_validation(void);
 
 #endif  // DFU_ROLLBACK_GUARD

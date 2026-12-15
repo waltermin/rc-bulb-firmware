@@ -55,11 +55,11 @@
 #define VARIANT_CCT_ZERO_IS_COLD 1
 
 static const pwm_channel_t s_channels[] = {
-    { C3_GPIO_RED,   COLOR_R, CH_ROLE_DIRECT, PWM_PERIOD_LOG2_RED,   PWM_PHASE_RED,   false, false },
-    { C3_GPIO_GREEN, COLOR_G, CH_ROLE_DIRECT, PWM_PERIOD_LOG2_GREEN, PWM_PHASE_GREEN, false, false },
-    { C3_GPIO_BLUE,  COLOR_B, CH_ROLE_DIRECT, PWM_PERIOD_LOG2_BLUE,  PWM_PHASE_BLUE,  false, false },
-    { C3_GPIO_CCT,   0,       CH_ROLE_CCT,    C3_DRIVER_PERIOD_LOG2, 0.0f,            true,  true  },
-    { C3_GPIO_DIM,   0,       CH_ROLE_DIM,    C3_DRIVER_PERIOD_LOG2, 0.0f,            true,  true  },
+    { C3_GPIO_RED,   COLOR_R, CH_ROLE_DIRECT, PWM_PERIOD_LOG2_RED,   PWM_PHASE_RED,   false, false, 0.0f },
+    { C3_GPIO_GREEN, COLOR_G, CH_ROLE_DIRECT, PWM_PERIOD_LOG2_GREEN, PWM_PHASE_GREEN, false, false, 0.0f },
+    { C3_GPIO_BLUE,  COLOR_B, CH_ROLE_DIRECT, PWM_PERIOD_LOG2_BLUE,  PWM_PHASE_BLUE,  false, false, 0.0f },
+    { C3_GPIO_CCT,   0,       CH_ROLE_CCT,    C3_DRIVER_PERIOD_LOG2, 0.0f,            true,  true,  0.0f },
+    { C3_GPIO_DIM,   0,       CH_ROLE_DIM,    C3_DRIVER_PERIOD_LOG2, 0.0f,            true,  true,  0.0f },
 };
 
 #define PWM_VARIANT_NAME "c3_rgb_cct"
