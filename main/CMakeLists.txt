@@ -56,7 +56,6 @@ else()
         INCLUDE_DIRS ${RC_INCLUDES}
         REQUIRES
             nvs_flash
-            bootloader_support   # repartition.c: esp_partition_table_verify, esp_image_get_metadata
             app_update
             spi_flash
             esp_netif
@@ -83,21 +82,20 @@ else()
     endif()
 endif()
 
-# The device's identity, for the C side (config.h documents each).
-if(NOT DEFINED DEVICE_VALIDATE_ON_RX)
-    set(DEVICE_VALIDATE_ON_RX 0)
-endif()
-if(NOT DEFINED DEVICE_REPARTITION)
-    set(DEVICE_REPARTITION 0)
-endif()
+# The device's identity, for the C side (config.h documents each). Optional
+# switches are passed only when set; config.h holds their defaults.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     "RC_DEVICE_NAME=\"${RC_DEVICE}\""
     "PROTO_DEVICE_TYPE=${DEVICE_TYPE}"
     "LIGHT_VARIANT_${DEVICE_VARIANT}=1"
     "LEMTONE_ENABLED=${DEVICE_LEMTONE}"
-    "DEVICE_VALIDATE_ON_RX=${DEVICE_VALIDATE_ON_RX}"
-    "DEVICE_REPARTITION=${DEVICE_REPARTITION}"
 )
+if(DEVICE_VALIDATE_ON_RX)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE DEVICE_VALIDATE_ON_RX=1)
+endif()
+if(DEVICE_REPARTITION)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE DEVICE_REPARTITION=1)
+endif()
 
 # On-device self-test build: BULB_SELFTEST=1 in the environment (build.ps1 reconfigures
 # every run). It also needs the Lemtone reference vectors from the host tests.

@@ -1,5 +1,6 @@
-// test_pwm_mix.c — host unit tests for the mixer's power budget, built against the
-// Athom variant (five direct strings with a VARIANT_POWER_BUDGET_W).
+// test_pwm_mix.c — host unit tests for the mixer's power budget. The limiter is
+// tested against small local channel tables, so the cases hold whatever the Athom
+// calibration says; one case checks that pwm_mix applies the variant's budget.
 //   cd test && make        # runs this plus the other host tests
 
 #include <math.h>
@@ -17,73 +18,48 @@ static int g_fail = 0;
         }                                                                  \
     } while (0)
 
-#define N ((int)(sizeof(s_channels) / sizeof(s_channels[0])))
 #define NEAR(a, b) (fabsf((a) - (b)) < 1e-4f)
 
-static float watts(const float *out) {
+static float watts(const float *out, const pwm_channel_t *ch, int n) {
     float w = 0.0f;
-    for (int i = 0; i < N; i++) w += s_channels[i].full_watts * out[i];
+    for (int i = 0; i < n; i++) w += ch[i].full_watts * out[i];
     return w;
 }
 
-// Mix a logical colour and return the duty landing on that colour's channel.
-static float duty_of(const float *out, int color) {
-    for (int i = 0; i < N; i++) {
-        if (s_channels[i].source == color) return out[i];
-    }
-    return -1.0f;
+// Two 4 W strings and one 2 W string, all direct.
+static const pwm_channel_t k_three[] = {
+    {0, COLOR_R,  CH_ROLE_DIRECT, 10, 0.0f, false, false, 2.0f},
+    {1, COLOR_WW, CH_ROLE_DIRECT, 10, 0.0f, false, false, 4.0f},
+    {2, COLOR_CW, CH_ROLE_DIRECT, 10, 0.0f, false, false, 4.0f},
+};
+
+static void test_under_and_at_budget_untouched(void) {
+    // 2 + 4 * 0.5 = 4 W against a 5 W budget, then exactly 5 W: both pass as given.
+    float under[3] = {1.0f, 0.5f, 0.0f};
+    CHECK(pwm_power_limit(under, k_three, 3, 5.0f) == 1.0f);
+    CHECK(under[0] == 1.0f && under[1] == 0.5f && under[2] == 0.0f);
+
+    float at[3] = {0.5f, 1.0f, 0.0f};
+    CHECK(pwm_power_limit(at, k_three, 3, 5.0f) == 1.0f);
+    CHECK(at[0] == 0.5f && at[1] == 1.0f && at[2] == 0.0f);
 }
 
-static void test_within_budget_untouched(void) {
-    // Full RGB is 4.375 W: under budget, so every duty passes through as given.
-    color5_t c = {{1.0f, 1.0f, 1.0f, 0.0f, 0.0f}};
-    float out[N];
-    pwm_mix(c, s_channels, N, out);
-    CHECK(duty_of(out, COLOR_R) == 1.0f);
-    CHECK(duty_of(out, COLOR_G) == 1.0f);
-    CHECK(duty_of(out, COLOR_B) == 1.0f);
-    CHECK(duty_of(out, COLOR_WW) == 0.0f);
-    CHECK(duty_of(out, COLOR_CW) == 0.0f);
-}
-
-static void test_all_channels_scaled_to_budget(void) {
-    // All five at full is over budget: allowed, but scaled so the total is exactly
-    // the budget, every channel by the same factor (the colour mix is kept).
-    color5_t c = {{1.0f, 1.0f, 1.0f, 1.0f, 1.0f}};
-    float out[N];
-    pwm_mix(c, s_channels, N, out);
-    CHECK(NEAR(watts(out), VARIANT_POWER_BUDGET_W));
-    const float k = VARIANT_POWER_BUDGET_W /
-        (ATHOM_W_RED + ATHOM_W_GREEN + ATHOM_W_BLUE + ATHOM_W_CW + ATHOM_W_WW);
-    for (int i = 0; i < N; i++) CHECK(NEAR(out[i], k));
+static void test_over_budget_lands_on_budget(void) {
+    // All at full is 10 W against 5 W: one common factor of 0.5 lands on the budget.
+    float out[3] = {1.0f, 1.0f, 1.0f};
+    float k = pwm_power_limit(out, k_three, 3, 5.0f);
+    CHECK(NEAR(k, 0.5f));
+    CHECK(NEAR(watts(out, k_three, 3), 5.0f));
+    for (int i = 0; i < 3; i++) CHECK(NEAR(out[i], 0.5f));
 }
 
 static void test_ratios_kept_when_scaled(void) {
-    // RGB + one white over budget: the 2:1 R:G ratio and white share survive.
-    color5_t c = {{0.8f, 0.4f, 0.0f, 0.0f, 1.0f}};
-    float out[N];
-    pwm_mix(c, s_channels, N, out);
-    CHECK(NEAR(watts(out), VARIANT_POWER_BUDGET_W));
-    CHECK(NEAR(duty_of(out, COLOR_R), 2.0f * duty_of(out, COLOR_G)));
-    CHECK(NEAR(duty_of(out, COLOR_CW) * 0.8f, duty_of(out, COLOR_R)));
-    CHECK(duty_of(out, COLOR_B) == 0.0f);
-}
-
-static void test_lone_whites(void) {
-    // The budget covers the hottest string at full: each white alone runs at full
-    // (CW lands exactly on the budget and must not be scaled), both together are
-    // scaled back to the budget.
-    color5_t cw = {{0.0f, 0.0f, 0.0f, 0.0f, 1.0f}};
-    color5_t ww = {{0.0f, 0.0f, 0.0f, 1.0f, 0.0f}};
-    color5_t both = {{0.0f, 0.0f, 0.0f, 1.0f, 1.0f}};
-    float out[N];
-    pwm_mix(cw, s_channels, N, out);
-    CHECK(duty_of(out, COLOR_CW) == 1.0f);
-    pwm_mix(ww, s_channels, N, out);
-    CHECK(duty_of(out, COLOR_WW) == 1.0f);
-    pwm_mix(both, s_channels, N, out);
-    CHECK(NEAR(watts(out), VARIANT_POWER_BUDGET_W));
-    CHECK(NEAR(duty_of(out, COLOR_CW), duty_of(out, COLOR_WW)));
+    // 2 * 0.8 + 4 * 0.4 + 4 * 1.0 = 7.2 W against 3.6 W: halved, ratios intact.
+    float out[3] = {0.8f, 0.4f, 1.0f};
+    pwm_power_limit(out, k_three, 3, 3.6f);
+    CHECK(NEAR(watts(out, k_three, 3), 3.6f));
+    CHECK(NEAR(out[0], 2.0f * out[1]));
+    CHECK(NEAR(out[2], 2.5f * out[1]));
 }
 
 static void test_driver_inputs_not_scaled(void) {
@@ -100,12 +76,22 @@ static void test_driver_inputs_not_scaled(void) {
     CHECK(out[1] == 0.7f);
 }
 
+static void test_mix_applies_variant_budget(void) {
+    // Every channel at full exceeds the Athom budget: pwm_mix itself holds it there.
+    const int n = (int)(sizeof(s_channels) / sizeof(s_channels[0]));
+    color5_t c = {{1.0f, 1.0f, 1.0f, 1.0f, 1.0f}};
+    float out[sizeof(s_channels) / sizeof(s_channels[0])];
+    pwm_mix(c, s_channels, n, out);
+    CHECK(watts(out, s_channels, n) <= VARIANT_POWER_BUDGET_W + 1e-4f);
+    CHECK(NEAR(watts(out, s_channels, n), VARIANT_POWER_BUDGET_W));
+}
+
 int main(void) {
-    test_within_budget_untouched();
-    test_all_channels_scaled_to_budget();
+    test_under_and_at_budget_untouched();
+    test_over_budget_lands_on_budget();
     test_ratios_kept_when_scaled();
-    test_lone_whites();
     test_driver_inputs_not_scaled();
+    test_mix_applies_variant_budget();
     if (g_fail) {
         printf("test_pwm_mix: %d failure(s)\n", g_fail);
         return 1;

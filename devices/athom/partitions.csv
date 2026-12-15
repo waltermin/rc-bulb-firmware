@@ -7,8 +7,8 @@
 #
 # nvs and otadata keep their offsets (the bulb's id and config survive); ota_0 keeps
 # app0's offset (the running image stays valid in place); ota_1 is the rest of app0
-# plus fs. 0x10000-0xE0000, where safeboot was, is left unused: neither slot can
-# start there without moving the running image.
+# plus fs. 0x10000-0xE0000, where safeboot was, is left as it is and unused: neither
+# slot can start there without moving the running image.
 #
 # Serial-flashed bulbs and ESPHome-origin ones (which keep ESPHome's table) run the
 # same image; the app finds every partition by type/subtype, never by offset.

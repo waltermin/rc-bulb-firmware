@@ -140,13 +140,13 @@ finds its partitions by type, so it runs under either:
   It does what Tasmota's upgrade page does: `/u4?u4=fct` reboots into safeboot, then
   `/u2` uploads into the app slot. The bulb's setup hotspot (`192.168.4.1`) works;
   it doesn't need to be on your Wi-Fi. Once the image has run 30 s and heard a base
-  station, `main/repartition.c` moves the bulb to two OTA slots, once: it erases the
-  safeboot image, writes `devices/athom/partitions.csv` (embedded in the image) over
-  Tasmota's table, and reboots. ota_0 keeps app0's offset, so the running image stays
-  where it is, and nvs keeps its offset, so the id survives. Writing the table takes
-  about 100 ms. Losing power during that write needs a serial cable; any other
-  interruption retries on the next boot. After that, Tasmota is gone and the bulb
-  updates like the others, through DFU2.
+  station, `main/repartition.c` moves the bulb to two OTA slots, once: it writes
+  `devices/athom/partitions.csv` (embedded in the image) over Tasmota's table and
+  reboots. ota_0 keeps app0's offset, so the running image stays where it is, and
+  nvs keeps its offset, so the id survives. Writing the table takes about 100 ms.
+  Losing power during that write needs a serial cable; any other interruption
+  retries on the next boot. After that no partition points at Tasmota's safeboot
+  image, so nothing boots it, and the bulb updates like the others, through DFU2.
 - **ESPHome** (two app slots): `python3 tools/esphome_ota_upload.py <bulb-ip> build-athom/athom-firmware.bin`
   (native ESPHome OTA, port 3232), or the *OTA Update* form at `http://<bulb-ip>/`.
   ESPHome's table stays and is not migrated. Later updates go through DFU2.
@@ -163,12 +163,15 @@ The variant replaces the stock firmware's RGB/white interlock with a total power
 budget (`VARIANT_POWER_BUDGET_W`, `pwm_power_limit()` in `pwm_mix.c`), applied on
 every drive path, raw included.
 
-Provision each bulb's id (one identical app image works for all bulbs):
+Provision each bulb's id (one identical app image works for all bulbs). Over serial:
 
 ```sh
 python3 tools/provision_id.py --id 7 --out nvs_7.bin
 esptool.py --chip esp8266 -p <PORT> write_flash 0x9000 nvs_7.bin
 ```
+
+A sealed bulb (Athom) has no serial port: set its id from the base station instead,
+`setconfig <current id> 0x0001 u8 <new id>` (every fresh bulb answers to id 0).
 
 After the first serial flash, all further updates go through **DFU2** — no serial
 needed.
@@ -215,10 +218,11 @@ Rollout flow:
    bulb that fails at any step reboots into its untouched current firmware and
    retries on the next broadcast it hears.
 7. Rollback guard (`DFU_ROLLBACK_GUARD`): a fresh image must run healthy for
-   `DFU_BOOT_VALIDATE_MS`. On the bulb (ESP8266_RTOS_SDK has no native rollback) an
-   NVS boot counter points the bootloader back at the previous slot after
-   `DFU_BOOT_FAIL_THRESHOLD` failed boots; on the panel ESP-IDF's native rollback
-   reverts unless the image confirms itself.
+   `DFU_BOOT_VALIDATE_MS` to confirm itself. On every device an NVS boot counter
+   points the bootloader back at the previous slot after `DFU_BOOT_FAIL_THRESHOLD`
+   unconfirmed boots. Where the bootloader has native rollback (the panel's, and
+   ESPHome's on an Athom bulb) it reverts first, on the first unconfirmed reboot;
+   the counter covers the ESP8266 and Tasmota's bootloader, which have none.
 
 **Panels on the pre-mainline c3-port firmware** still answer only type `0x01`. The
 one-off update that brings them onto this firmware is therefore advertised as a

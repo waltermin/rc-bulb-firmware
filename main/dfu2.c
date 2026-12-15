@@ -196,8 +196,13 @@ static void rollback_mark_pending(const esp_partition_t *target) {
 // and clear the NVS guard.
 static void rollback_confirm(void) {
 #if defined(CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE)
-    // A no-op unless the bootloader marked this image PENDING_VERIFY.
-    esp_ota_mark_app_valid_cancel_rollback();
+    // Only where the bootloader marked this image PENDING_VERIFY. Otherwise the call
+    // rewrites otadata, or with blank otadata (a freshly migrated bulb) logs an error.
+    esp_ota_img_states_t state;
+    if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
+        state == ESP_OTA_IMG_PENDING_VERIFY) {
+        esp_ota_mark_app_valid_cancel_rollback();
+    }
 #endif
 #ifdef DFU_ROLLBACK_GUARD
     nvs_handle h;
@@ -232,9 +237,15 @@ void dfu2_own_build_id(uint8_t out[PROTO_DFU2_BUILD_ID_LEN]) {
     memcpy(out, cached, PROTO_DFU2_BUILD_ID_LEN);
 }
 
+// The layout only changes across a reboot, and this runs on every Dfu2Request frame
+// in the RX callback, so look it up once.
 bool dfu2_slot_available(void) {
-    const esp_partition_t *next = esp_ota_get_next_update_partition(NULL);
-    return next != NULL && next != esp_ota_get_running_partition();
+    static int8_t cached = -1;
+    if (cached < 0) {
+        const esp_partition_t *next = esp_ota_get_next_update_partition(NULL);
+        cached = next != NULL && next != esp_ota_get_running_partition();
+    }
+    return cached;
 }
 
 // Open a TCP connection to the server, retrying "connection refused" within the
@@ -499,11 +510,16 @@ void dfu2_rollback_check_on_boot(void) {
         ESP_LOGW(TAG, "unconfirmed image, boot attempt %d/%d", cnt, DFU_BOOT_FAIL_THRESHOLD);
         return;
     }
-    rollback_clear(h);
-    nvs_close(h);
+    // Point the bootloader back first and only then clear the guard: a power cut
+    // while esp_ota_set_boot_partition verifies the previous image must leave this
+    // image still counted. Once the switch took, the next boot runs a slot other
+    // than `target` and stands down.
     const esp_partition_t *pt =
         esp_partition_find_first(ESP_PARTITION_TYPE_APP, (esp_partition_subtype_t)prev, NULL);
-    if (pt == NULL || esp_ota_set_boot_partition(pt) != ESP_OK) {
+    bool reverted = pt != NULL && esp_ota_set_boot_partition(pt) == ESP_OK;
+    rollback_clear(h);
+    nvs_close(h);
+    if (!reverted) {
         ESP_LOGE(TAG, "new image failed to confirm, but the previous slot is not bootable; staying");
         return;
     }

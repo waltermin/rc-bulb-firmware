@@ -9,16 +9,17 @@
 #   3. POST /u2?fsz=<size>    -> safeboot writes the image into the app slot and reboots
 #
 # Run it while this computer can reach the device: on its setup hotspot (192.168.4.1)
-# or on the same network. Everything is logged next to this script.
+# or on the same network. Everything is logged to tasmota_install.log in the current
+# directory. Exit status 0 only when safeboot confirmed the upload.
 #
-#   bash tasmota_install.sh [image.bin] [host]
-#   bash tasmota_install.sh athom-firmware.bin 192.168.4.1
+#   bash tools/tasmota_install.sh <image.bin> [host]
+#   bash tools/tasmota_install.sh build-athom/athom-firmware.bin 192.168.4.1
 set -uo pipefail
 
-here="$(cd "$(dirname "$0")" && pwd)"
-image="${1:-$here/athom-firmware.bin}"
+[ $# -ge 1 ] || { echo "usage: $0 <image.bin> [host]" >&2; exit 2; }
+image="$1"
 host="${2:-192.168.4.1}"
-log="$here/tasmota_install.log"
+log="$PWD/tasmota_install.log"
 exec > >(tee "$log") 2>&1
 
 die() { echo "STOP: $*"; echo "== log saved to $log"; exit 1; }
@@ -45,7 +46,7 @@ echo "== switching to safeboot"
 r=$(get "/u4?u4=fct&api=")
 echo "u4 -> '${r}'"
 case "$r" in
-    none) die "this Tasmota has no safeboot partition; the upload path is different (send me this log)" ;;
+    none) die "this Tasmota has no safeboot partition; its upgrade path is different" ;;
     true) echo "already running safeboot" ;;
     false)
         echo "Tasmota is rebooting into safeboot. If this computer drops off the bulb's hotspot,"
@@ -69,5 +70,6 @@ else
     echo "== upload NOT confirmed; full response follows"
     echo "$resp" | head -c 4000
     echo
+    die "safeboot did not confirm the upload"
 fi
 echo "== log saved to $log"

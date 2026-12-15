@@ -93,14 +93,6 @@ static color5_t levels_to_duties(color5_t levels) {
     return duties;
 }
 
-// Fraction of full duty a level of 1.0 reaches: the board's own cap where its
-// variant sets one (it then relies on VARIANT_POWER_BUDGET_W), else the default.
-#ifdef VARIANT_MAX_POWER
-#define LEVEL_MAX_DUTY VARIANT_MAX_POWER
-#else
-#define LEVEL_MAX_DUTY PWM_MAX_POWER
-#endif
-
 // Full level -> duty transform: clamp, curve, clamp, scale by the max-power cap.
 // The mixer runs strictly AFTER this, which is what lets a CCT channel stay a pure
 // ratio -- both the curve and the cap cancel out of it. See pwm_mix.c.
@@ -108,7 +100,7 @@ static color5_t compute_duties(float r, float g, float b, float ww, float cw) {
     color5_t levels = color5_clamp01((color5_t){{r, g, b, ww, cw}});
     color5_t duties = color5_clamp01(levels_to_duties(levels));
     for (int i = 0; i < COLOR_COUNT; i++) {
-        duties.ch[i] *= LEVEL_MAX_DUTY;
+        duties.ch[i] *= VARIANT_MAX_POWER;
     }
     return duties;
 }

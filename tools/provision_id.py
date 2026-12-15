@@ -13,8 +13,10 @@ Then flash it at the nvs partition offset it prints (0x9000 on both devices):
     esptool.py --chip esp8266 -p COM5 write_flash 0x9000 nvs_7.bin
 
 Requires IDF_PATH to point at the device's SDK (ESP8266_RTOS_SDK for the bulb,
-ESP-IDF v6 for the panel) so the NVS format matches the firmware (for the bundled
-nvs_partition_gen.py). NVS partition size must match the nvs partition in devices/<device>/partitions.csv.
+ESP-IDF v6 for the panel and athom) so the NVS format matches the firmware (for the
+bundled nvs_partition_gen.py). NVS partition size must match the nvs partition in
+devices/<device>/partitions.csv. A sealed athom bulb takes its id over the air instead
+(the base station's `setconfig <id> 0x0001 u8 <new id>`).
 """
 import argparse
 import os
@@ -23,7 +25,7 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CHIP = {"bulb": "esp8266", "panel": "esp32c3"}
+CHIP = {"bulb": "esp8266", "panel": "esp32c3", "athom": "esp32c3"}
 
 
 def nvs_partition(device):

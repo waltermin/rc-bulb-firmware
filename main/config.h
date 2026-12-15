@@ -147,7 +147,7 @@
 #endif
 
 // Fraction of full scale the LEDs are allowed to reach (stock caps at 80%). A
-// variant with a power budget may set its own (VARIANT_MAX_POWER, pwm_output.c).
+// variant with a power budget may set its own (VARIANT_MAX_POWER, variant.h).
 #define PWM_MAX_POWER 0.80f
 
 // Duty-response curve: how a normalized channel level [0,1] maps to a

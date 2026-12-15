@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build one device's firmware:  ./build.sh bulb   |   ./build.sh panel
+# Build one device's firmware:  ./build.sh bulb   |   ./build.sh panel   |   ./build.sh athom
 #
 # Devices live in devices/<name>/ (device.cmake says which SDK target). Each builds
 # into its own build-<device>/ with its own sdkconfig.<device>.

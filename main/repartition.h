@@ -10,21 +10,21 @@
 // replaces that table with the device's own (devices/<device>/partitions.csv,
 // embedded in the image at build time): ota_0 keeps app0's offset, so the running
 // image stays valid where it is; ota_1 takes the rest of the old app0 and the fs
-// area; the safeboot image is erased. nvs and otadata keep their offsets, so the
-// bulb's id and config survive. From then on updates go through DFU2 with the
-// rollback guard (dfu2.c), and there is no recovery image any more.
+// area. nvs and otadata keep their offsets, so the bulb's id and config survive. The
+// safeboot image is left where it was but no partition points at it any more, so
+// nothing boots it again. From then on updates go through DFU2 with the rollback
+// guard (dfu2.c), and there is no recovery image.
 //
 // Ordering, and what every interruption leaves behind:
-//   1. erase the safeboot image      old table, otadata -> app0: boots this image,
+//   1. erase ota_1's first sector    old table, otadata -> app0: boots this image,
 //                                    which retries the migration
-//   2. erase ota_1's first sector    same
-//   3. write the new table at 0x8000 THE unprotected step (~100 ms): power loss here
+//   2. write the new table at 0x8000 THE unprotected step (~100 ms): power loss here
 //                                    leaves no valid table and needs a serial cable
-//   4. erase otadata                 new table; whatever otadata said, an empty or
+//   3. erase otadata                 new table; whatever otadata said, an empty or
 //                                    invalid slot falls back to ota_0 = this image
-//   5. restart
+//   4. restart
 //
-// Runs only when the layout matches exactly what the new table expects, and only
+// Runs only when the layout matches what the new table was laid over, and only
 // after the bulb has run REPARTITION_DELAY_MS and heard a base station.
 
 #ifndef BULB_REPARTITION_H

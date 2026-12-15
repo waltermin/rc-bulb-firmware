@@ -28,14 +28,13 @@
 // WW's 7.8 W there); WW's last step, 0.95 -> 1.00, added 13 %, so CW at full is
 // estimated at 8.8 * 8.8 / 7.8 = 9.93 W and modelled as 10.0 W. That line passes
 // above every CW reading (9.5 W modelled at 0.95). Below about 0.9 duty the model
-// over-predicts by up to 25 %, so mixes land under the budget (all five at 255 read
-// 8.8 W at the wall against a modelled 9.4 under the earlier 8.8 W budget).
+// over-predicts by up to 25 %, so mixes land under the budget: all five at 255 read
+// about 11.2 W at the wall against the 12 W the budget allows.
 //
 // The budget: the bulb's 12 W rating at the wall, less the 0.6 W the bulb draws
-// with LEDs off, so 11.4 W of LED power. At the earlier 10.0 W budget the bulb
-// measured 10 W at the wall with each white alone at full and with all five at full
-// (the model over-predicts mixes), and ran warm but comfortable to hold. No lone
-// channel reaches this budget; it only lets mixes run brighter.
+// with LEDs off, so 11.4 W of LED power. No lone channel reaches it; it only
+// limits mixes. Checked for heat with the whites and all five at full (warm, but
+// comfortable to hold).
 
 #ifndef BULB_VARIANT_ATHOM_RGBCW_H
 #define BULB_VARIANT_ATHOM_RGBCW_H

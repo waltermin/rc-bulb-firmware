@@ -6,7 +6,7 @@
 # that firmware's bootloader stays on flash:
 #   * Tasmota (safeboot layout: factory safeboot + one app slot): tools/tasmota_install.sh
 #     puts this image into the app slot; on its first healthy boot main/repartition.c
-#     rewrites the table to devices/athom/partitions.csv (two slots, safeboot erased).
+#     rewrites the table to devices/athom/partitions.csv (two slots, no safeboot).
 #   * ESPHome (two app slots already): tools/esphome_ota_upload.py; its table stays.
 # Either way, every later update is DFU2 with the rollback guard (dfu2.c).
 set(DEVICE_TARGET  esp32c3)

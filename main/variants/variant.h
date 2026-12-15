@@ -71,4 +71,10 @@ typedef struct {
 #  error "no light variant: set DEVICE_VARIANT in devices/<device>/device.cmake"
 #endif
 
+// Fraction of full duty a level of 1.0 reaches. A variant with a power budget may
+// set its own (it then relies on VARIANT_POWER_BUDGET_W); else the default cap.
+#ifndef VARIANT_MAX_POWER
+#define VARIANT_MAX_POWER PWM_MAX_POWER
+#endif
+
 #endif  // BULB_VARIANT_H

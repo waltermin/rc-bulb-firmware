@@ -24,6 +24,7 @@ CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
 # The PWM engine's cycle/tick reasoning assumes a fixed 160 MHz core.
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_160=y
 
-# ESP-IDF has the native rollback the ESP8266 SDK lacks, so DFU_ROLLBACK_GUARD's
-# manual NVS boot counter is unnecessary here (see dfu2.c).
+# Native rollback: the bootloader reverts an unconfirmed image on the next reboot.
+# DFU_ROLLBACK_GUARD's NVS boot counter runs too, and stands down once this has
+# reverted (see dfu2.c).
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
