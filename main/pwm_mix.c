@@ -107,4 +107,31 @@ void pwm_mix(color5_t d, const pwm_channel_t *ch, int n, float *out) {
         default:          out[i] = d.ch[ch[i].source]; break;
         }
     }
+
+#ifdef VARIANT_POWER_BUDGET_W
+    // Last step on every drive path (curve-mapped, raw and Lemtone alike), so no
+    // packet can push the board past its supply.
+    pwm_power_limit(out, ch, n, VARIANT_POWER_BUDGET_W);
+#endif
+}
+
+// The power budget. Draw is modelled as linear in duty per direct string:
+// P = sum(full_watts[i] * duty[i]). Over budget, every direct channel is scaled by
+// the same factor budget / P, which lands P exactly on the budget and keeps the
+// channels' ratios -- the colour survives, only brightness is lost (the same trade
+// the white-pair clamp above makes). Driver-IC inputs (CCT/DIM roles) are not LED
+// strings and are left alone.
+float pwm_power_limit(float *out, const pwm_channel_t *ch, int n, float budget_w) {
+    float watts = 0.0f;
+    for (int i = 0; i < n; i++) {
+        if (ch[i].role == CH_ROLE_DIRECT) watts += ch[i].full_watts * out[i];
+    }
+    if (watts <= budget_w) {
+        return 1.0f;
+    }
+    const float scale = budget_w / watts;
+    for (int i = 0; i < n; i++) {
+        if (ch[i].role == CH_ROLE_DIRECT) out[i] *= scale;
+    }
+    return scale;
 }

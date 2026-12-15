@@ -38,6 +38,15 @@ static uint64_t s_lt_word;
 static volatile bool s_lt_forget;
 static sniffer_lt_stats_t s_lt_stats;
 
+// Set on the first well-formed frame of our protocol, whoever it was addressed to:
+// proof the radio, channel and parser work. Gates image confirmation on devices
+// built with DEVICE_VALIDATE_ON_RX (dfu2.c).
+static volatile bool s_heard_base_station;
+
+bool sniffer_heard_base_station(void) {
+    return s_heard_base_station;
+}
+
 void sniffer_get_lt_stats(sniffer_lt_stats_t *out) {
     *out = s_lt_stats;
 }
@@ -50,8 +59,8 @@ void sniffer_forget_lemtone(void) {
 // our own running build id, copy the request out of the (aliased) RX buffer and
 // hand it to the controller. If it matches, we are already on the target build.
 static void handle_dfu2(const bulb_parse_result_t *r) {
-    if (s_dfu2_notified) {
-        return;
+    if (s_dfu2_notified || !dfu2_slot_available()) {
+        return;  // already handed off, or no inactive slot to pull into (repartition.h)
     }
     uint8_t mine[PROTO_DFU2_BUILD_ID_LEN];
     dfu2_own_build_id(mine);
@@ -107,6 +116,7 @@ static void handle_frame(const uint8_t *payload, uint32_t len) {
     if (!r.valid) {
         return;
     }
+    s_heard_base_station = true;
 
     // Dfu2Request (0x05): pull-based OTA. No seq gate — every broadcast is
     // re-evaluated; the build-id comparison + s_dfu2_notified provide idempotency.

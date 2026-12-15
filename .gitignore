@@ -13,6 +13,8 @@ sdkconfig.old
 
 # host test artifacts
 test/test_protocol
+test/test_protocol_*
+test/*_bin
 test/test_protocol.exe
 test/*.exe
 test/*.obj
@@ -37,3 +39,6 @@ sdkconfig.*
 !sdkconfig.defaults*
 # DFU2 server progress state (per rollout, contains IPs)
 dfu2_state*.json
+
+# host-test stand-in for the SDK-generated header (matched by sdkconfig.* above)
+!test/stub/sdkconfig.h

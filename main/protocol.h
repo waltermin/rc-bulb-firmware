@@ -222,6 +222,7 @@ extern "C" {
 #define PROTO_DEVICE_TYPE_BULB 0x01u    // KAUF RGBWW bulb (ESP8266)
 #define PROTO_DEVICE_TYPE_RELAY 0x02u   // relay switch (separate firmware)
 #define PROTO_DEVICE_TYPE_PANEL 0x03u   // panel light (ESP32-C3)
+#define PROTO_DEVICE_TYPE_ATHOM 0x04u   // Athom 12 W RGBCW bulb (ESP32-C3)
 
 // The type this image answers. Set per device by the build (devices/<device>/
 // device.cmake -> main/CMakeLists); host tests build the parser once per type.

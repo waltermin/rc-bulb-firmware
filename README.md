@@ -7,6 +7,7 @@ device:
 |---|---|---|---|
 | `bulb`  | KAUF RGBWW bulb, ESP8266 (5 direct LED strings) | ESP8266_RTOS_SDK | `0x01` |
 | `panel` | panel light, ESP32-C3 (RGB direct + tunable-white driver IC) | ESP-IDF v6 | `0x03` |
+| `athom` | Athom 12 W RGBCW E27 bulb, ESP32-C3 (5 direct strings, power-budgeted) | ESP-IDF v6 | `0x04` |
 
 (`0x02` is the relay switch, a separate firmware.) It replaces the stock ESPHome
 stack with a small, purpose-built control path:
@@ -129,6 +130,39 @@ from `$env:RC_IDF_ACTIVATE`, else the ESP-IDF Installation Manager profile
 slot. Flash with `idf.py -B build-panel -p <PORT> flash` (after activating IDF), or
 esptool with `build-panel/flash_args`.
 
+**Athom** — same toolchain as the panel (`./build.sh athom`); tested with ESP-IDF v6.1.1.
+A clean build is ~870 KB. The bulb is sealed, so the first install goes over the air
+from whatever it shipped with. That firmware's bootloader stays on flash; the app
+finds its partitions by type, so it runs under either:
+
+- **Tasmota** (IoTorero bulbs ship Tasmota 15.x; safeboot layout: factory safeboot
+  image + one 2.8 MB app slot): `bash tools/tasmota_install.sh build-athom/athom-firmware.bin <host>`.
+  It does what Tasmota's upgrade page does: `/u4?u4=fct` reboots into safeboot, then
+  `/u2` uploads into the app slot. The bulb's setup hotspot (`192.168.4.1`) works;
+  it doesn't need to be on your Wi-Fi. Once the image has run 30 s and heard a base
+  station, `main/repartition.c` moves the bulb to two OTA slots, once: it erases the
+  safeboot image, writes `devices/athom/partitions.csv` (embedded in the image) over
+  Tasmota's table, and reboots. ota_0 keeps app0's offset, so the running image stays
+  where it is, and nvs keeps its offset, so the id survives. Writing the table takes
+  about 100 ms. Losing power during that write needs a serial cable; any other
+  interruption retries on the next boot. After that, Tasmota is gone and the bulb
+  updates like the others, through DFU2.
+- **ESPHome** (two app slots): `python3 tools/esphome_ota_upload.py <bulb-ip> build-athom/athom-firmware.bin`
+  (native ESPHome OTA, port 3232), or the *OTA Update* form at `http://<bulb-ip>/`.
+  ESPHome's table stays and is not migrated. Later updates go through DFU2.
+
+Recovery works the way it does on the other devices: two app slots plus the rollback
+guard. A new image has to run for 20 s and also hear a base-station frame
+(`DEVICE_VALIDATE_ON_RX`) before it confirms itself. Until then each boot counts, and
+after 3 unconfirmed boots the app points the bootloader back at the previous slot.
+Tasmota's bootloader has no native rollback, so this is done by the app's NVS
+counter. An image that crashes before `app_main` under that bootloader can't be
+recovered over the air and needs a serial cable.
+
+The variant replaces the stock firmware's RGB/white interlock with a total power
+budget (`VARIANT_POWER_BUDGET_W`, `pwm_power_limit()` in `pwm_mix.c`), applied on
+every drive path, raw included.
+
 Provision each bulb's id (one identical app image works for all bulbs):
 
 ```sh
@@ -148,7 +182,7 @@ and both the device and the update server derive the 8-byte wire id as
 so we hash the version string instead.)
 
 Every request names a **device type** (`0x01` bulb, `0x02` relay switch, `0x03`
-panel) and only that kind of device acts on it; ids are one space shared by every
+panel, `0x04` athom) and only that kind of device acts on it; ids are one space shared by every
 type. Each image answers only its own type (`DEVICE_TYPE` in
 `devices/<device>/device.cmake`).
 
@@ -217,7 +251,8 @@ so the LEDs keep running through the update.
 
 ## Tests
 
-The protocol parser is pure C with no SDK dependencies:
+The protocol parser, the PWM schedule compiler and the mixer's power budget are pure
+C with no SDK dependencies:
 
 ```sh
 cd test && make        # builds with cc/gcc/clang and runs the vectors

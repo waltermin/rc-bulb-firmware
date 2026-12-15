@@ -126,6 +126,7 @@ ignores requests for any type other than its own. Defined types:
     0x01  KAUF bulb (ESP8266)
     0x02  Tuya relay switch (BK7238, T1-2S-NL)
     0x03  panel ESPs
+    0x04  Athom 12 W RGBCW bulb (ESP32-C3)
 
 (This field was formerly `fmt_version`, which was always 0x01. Deployed bulbs
 validate the byte as 0x01 and so already implement the new rule — 0x01 now

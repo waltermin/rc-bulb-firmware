@@ -170,20 +170,45 @@ static bool recv_exact(int sock, uint8_t *buf, size_t n) {
     return true;
 }
 
-// ---- optional rollback guard: record the pending state before we reboot -----
-static void rollback_mark_pending(void) {
-#if defined(CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE)
-    // Native rollback: the bootloader marks the freshly switched image
-    // PENDING_VERIFY on its own, so there is no state for us to record here.
-#elif defined(DFU_ROLLBACK_GUARD)
+// ---- rollback guard state (NVS "dfu") -----------------------------------------
+//   pending  1 while a freshly switched image has not confirmed itself
+//   bootcnt  boots of that image so far without confirming
+//   target   subtype of the slot the update switched to
+//   prev     subtype of the slot it came from (known good; reverted to)
+static void rollback_mark_pending(const esp_partition_t *target) {
+#ifdef DFU_ROLLBACK_GUARD
     const esp_partition_t *running = esp_ota_get_running_partition();
     nvs_handle h;
     if (nvs_open("dfu", NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_u8(h, "pending", 1);
         nvs_set_u8(h, "bootcnt", 0);
-        // Remember the currently-running (known-good) slot to revert to.
+        nvs_set_u8(h, "target", (uint8_t)target->subtype);
         nvs_set_u8(h, "prev", running ? (uint8_t)running->subtype : 0);
         nvs_commit(h);
+        nvs_close(h);
+    }
+#else
+    (void)target;
+#endif
+}
+
+// This image is healthy: cancel the bootloader's native rollback (where built in)
+// and clear the NVS guard.
+static void rollback_confirm(void) {
+#if defined(CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE)
+    // A no-op unless the bootloader marked this image PENDING_VERIFY.
+    esp_ota_mark_app_valid_cancel_rollback();
+#endif
+#ifdef DFU_ROLLBACK_GUARD
+    nvs_handle h;
+    if (nvs_open("dfu", NVS_READWRITE, &h) == ESP_OK) {
+        uint8_t pending = 0;
+        if (nvs_get_u8(h, "pending", &pending) == ESP_OK && pending) {
+            nvs_set_u8(h, "pending", 0);
+            nvs_set_u8(h, "bootcnt", 0);
+            nvs_commit(h);
+            ESP_LOGI(TAG, "image confirmed; rollback guard cleared");
+        }
         nvs_close(h);
     }
 #endif
@@ -205,6 +230,11 @@ void dfu2_own_build_id(uint8_t out[PROTO_DFU2_BUILD_ID_LEN]) {
         have = true;
     }
     memcpy(out, cached, PROTO_DFU2_BUILD_ID_LEN);
+}
+
+bool dfu2_slot_available(void) {
+    const esp_partition_t *next = esp_ota_get_next_update_partition(NULL);
+    return next != NULL && next != esp_ota_get_running_partition();
 }
 
 // Open a TCP connection to the server, retrying "connection refused" within the
@@ -348,7 +378,7 @@ static int run_pull(uint8_t my_id, const dfu2_params_t *p) {
                 // id from — no separate partition re-read is needed (and the
                 // ESP8266 SDK does not stamp app_elf_sha256 anyway).
                 if (esp_ota_set_boot_partition(part) == ESP_OK) {
-                    rollback_mark_pending();
+                    rollback_mark_pending(part);
                     ESP_LOGI(TAG, "image accepted; booting %s", part->label);
                 } else {
                     status = DFU_ST_SET_BOOT;
@@ -386,6 +416,11 @@ static void dfu2_job_task(void *arg) {
         esp_restart();
     }
 
+    // A Dfu2Request heard over the air is the strongest health proof there is
+    // (radio, channel, parser all work), so confirm now: esp_ota_begin refuses to
+    // write while the running image is still PENDING_VERIFY, and a pull that
+    // reboots before the validation timer must not count as a failed boot.
+    rollback_confirm();
     int status = run_pull(job->my_id, &job->params);
     ESP_LOGI(TAG, "DFU2 finished with status %d; rebooting", status);
     vTaskDelay(pdMS_TO_TICKS(500));  // let logs/reply flush
@@ -410,51 +445,23 @@ void dfu2_start(uint8_t my_id, const dfu2_params_t *params) {
 
 // ---- rollback guard implementation -----------------------------------------
 //
-// Two mechanisms, picked by what the SDK offers.
+// The bootloader's native rollback (CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE) only
+// exists where the bootloader on flash was built with it: ours and ESPHome's are,
+// Tasmota's is not, and the ESP8266 SDK has none. So the app keeps its own NVS boot
+// counter everywhere: DFU_BOOT_FAIL_THRESHOLD boots of the new image without
+// confirming point the boot slot back at the previous one. Where native rollback
+// exists it acts first (the first unconfirmed reboot), and the counter sees the
+// bootloader already brought the previous image back.
 //
-// ESP-IDF has real rollback: with CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE the
-// bootloader marks a newly switched image ESP_OTA_IMG_PENDING_VERIFY and
-// reverts to the previous slot on the next boot unless the app confirms it is
-// healthy. So all we owe it is that confirmation, delayed long enough to prove
-// we really ran. Enabling the Kconfig WITHOUT calling
-// esp_ota_mark_app_valid_cancel_rollback() is worse than not enabling it at
-// all: every OTA would appear to succeed and then silently revert.
-//
-// ESP8266_RTOS_SDK has no such API, hence the hand-rolled NVS boot counter below.
+// Neither covers an image that dies before app_main under a bootloader without
+// native rollback: that needs a serial cable.
 
 #ifdef DFU_ROLLBACK_GUARD
 
-#if defined(CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE)
-
-static void rollback_validate_task(void *arg) {
-    (void)arg;
-    vTaskDelay(pdMS_TO_TICKS(DFU_BOOT_VALIDATE_MS));
-    esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
-    ESP_LOGI(TAG, "image marked valid, rollback cancelled (%s)", esp_err_to_name(err));
-    vTaskDelete(NULL);
-}
-
-// The bootloader already counts failed boots and reverts; nothing to do here.
-void dfu2_rollback_check_on_boot(void) { }
-
-void dfu2_rollback_arm_validation(void) {
-    xTaskCreate(rollback_validate_task, "dfu2_valid", 3072, NULL, 3, NULL);
-}
-
-#else   // ---- ESP8266: manual NVS boot counter ----
-
-static void rollback_validate_task(void *arg) {
-    (void)arg;
-    vTaskDelay(pdMS_TO_TICKS(DFU_BOOT_VALIDATE_MS));
-    nvs_handle h;
-    if (nvs_open("dfu", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_u8(h, "pending", 0);
-        nvs_set_u8(h, "bootcnt", 0);
-        nvs_commit(h);
-        nvs_close(h);
-        ESP_LOGI(TAG, "image validated; rollback guard cleared");
-    }
-    vTaskDelete(NULL);
+static void rollback_clear(nvs_handle h) {
+    nvs_set_u8(h, "pending", 0);
+    nvs_set_u8(h, "bootcnt", 0);
+    nvs_commit(h);
 }
 
 void dfu2_rollback_check_on_boot(void) {
@@ -467,36 +474,69 @@ void dfu2_rollback_check_on_boot(void) {
         nvs_close(h);
         return;
     }
-    uint8_t cnt = 0;
+    uint8_t prev = 0, cnt = 0;
+    nvs_get_u8(h, "prev", &prev);
     nvs_get_u8(h, "bootcnt", &cnt);
-    cnt++;
 
-    if (cnt >= DFU_BOOT_FAIL_THRESHOLD) {
-        uint8_t prev = 0;
-        nvs_get_u8(h, "prev", &prev);
-        const esp_partition_t *pt =
-            esp_partition_find_first(ESP_PARTITION_TYPE_APP, (esp_partition_subtype_t)prev, NULL);
-        if (pt != NULL) {
-            esp_ota_set_boot_partition(pt);
-            ESP_LOGE(TAG, "new image failed to validate; reverting to %s", pt->label);
-        }
-        nvs_set_u8(h, "pending", 0);
-        nvs_set_u8(h, "bootcnt", 0);
-        nvs_commit(h);
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    uint8_t target = running ? (uint8_t)running->subtype : 0xFF;
+    nvs_get_u8(h, "target", &target);  // absent when an older image set the guard
+    if (running == NULL || (uint8_t)running->subtype != target) {
+        // The update never became this boot's image: the bootloader rolled back on
+        // its own (or the switch did not take). Nothing left to guard.
+        ESP_LOGW(TAG, "previous update did not confirm; running %s again",
+                 running ? running->label : "?");
+        rollback_clear(h);
         nvs_close(h);
-        vTaskDelay(pdMS_TO_TICKS(200));
-        esp_restart();
-    } else {
+        return;
+    }
+
+    cnt++;
+    if (cnt < DFU_BOOT_FAIL_THRESHOLD) {
         nvs_set_u8(h, "bootcnt", cnt);
         nvs_commit(h);
         nvs_close(h);
-        ESP_LOGW(TAG, "unvalidated image, boot attempt %d/%d", cnt, DFU_BOOT_FAIL_THRESHOLD);
+        ESP_LOGW(TAG, "unconfirmed image, boot attempt %d/%d", cnt, DFU_BOOT_FAIL_THRESHOLD);
+        return;
     }
+    rollback_clear(h);
+    nvs_close(h);
+    const esp_partition_t *pt =
+        esp_partition_find_first(ESP_PARTITION_TYPE_APP, (esp_partition_subtype_t)prev, NULL);
+    if (pt == NULL || esp_ota_set_boot_partition(pt) != ESP_OK) {
+        ESP_LOGE(TAG, "new image failed to confirm, but the previous slot is not bootable; staying");
+        return;
+    }
+    ESP_LOGE(TAG, "new image failed to confirm %d times; reverting to %s",
+             DFU_BOOT_FAIL_THRESHOLD, pt->label);
+    vTaskDelay(pdMS_TO_TICKS(200));
+    esp_restart();
+}
+
+static void rollback_validate_task(void *arg) {
+    (void)arg;
+    vTaskDelay(pdMS_TO_TICKS(DFU_BOOT_VALIDATE_MS));
+#if DEVICE_VALIDATE_ON_RX
+    // Running is not enough: a sealed bulb is only reachable through the base
+    // station, so stay unconfirmed until we have heard one. Until then power
+    // cycles count toward reverting to the previous image.
+    if (!sniffer_heard_base_station()) {
+        ESP_LOGW(TAG, "image unconfirmed until a base-station frame arrives");
+        while (!sniffer_heard_base_station()) {
+            vTaskDelay(pdMS_TO_TICKS(500));
+        }
+    }
+#endif
+    rollback_confirm();
+    vTaskDelete(NULL);
 }
 
 void dfu2_rollback_arm_validation(void) {
+#if defined(CONFIG_IDF_TARGET_ESP8266)
     xTaskCreate(rollback_validate_task, "dfu2_valid", 2048, NULL, 3, NULL);
+#else
+    xTaskCreate(rollback_validate_task, "dfu2_valid", 3072, NULL, 3, NULL);
+#endif
 }
 
-#endif  // CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
 #endif  // DFU_ROLLBACK_GUARD

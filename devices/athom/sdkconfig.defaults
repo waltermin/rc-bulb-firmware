@@ -1,0 +1,35 @@
+# sdkconfig defaults for the Athom bulb (ESP32-C3, ESP-IDF v6). The build seeds
+# sdkconfig.athom from this file (see the top-level CMakeLists).
+
+CONFIG_IDF_TARGET="esp32c3"
+
+# Flash: 4 MB, DIO -- what the stock ESPHome image is built with (athom-rgbcw-light.yaml
+# flash_mode: dio), so the image header matches the stock bootloader's setup.
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="devices/athom/partitions.csv"
+CONFIG_PARTITION_TABLE_FILENAME="devices/athom/partitions.csv"
+
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+
+# Console on UART0 (GPIO20/21). Not reachable on a sealed bulb; kept for the bench.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_UART_NUM=0
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
+
+# The PWM engine's cycle/tick reasoning assumes a fixed 160 MHz core.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_160=y
+
+# Native rollback, where the bootloader on the bulb has it: ESPHome's does (built with
+# rollback on, since the stock config has safe_mode + ota), and so does the one built
+# here for serial-flashed bulbs. Tasmota's is built without it, so there the app's NVS
+# boot counter (dfu2.c) does the reverting. This option compiles in the app side that
+# confirms the image.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# main/repartition.c rewrites the partition table of a Tasmota-origin bulb (once).
+# ESP-IDF otherwise aborts on any write below the first partition.
+CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y
